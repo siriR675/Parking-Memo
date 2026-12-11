@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parking Location Memo</title>
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--ink:#1c2230;--mut:#667085;--line:#dfe3ea;--acc:#2457d6;--acc-ink:#fff;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#12151c;--card:#1b2029;--ink:#eef1f6;--mut:#98a2b3;--line:#2c3340;--acc:#6f9bff;--acc-ink:#0b1020;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+main{max-width:560px;margin:0 auto;padding:28px 16px 56px}
+h1{font-size:28px;margin:0 0 4px}.sub{color:var(--mut);margin:0 0 20px;font-size:14px}
+.panel,.saved{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+label{display:block;font-weight:600;font-size:14px;margin:0 0 6px}
+textarea,input[type=text]{width:100%;font:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:96px;resize:vertical}
+.slot{display:grid;place-items:center;aspect-ratio:16/10;border:2px dashed var(--line);border-radius:10px;background:var(--bg);color:var(--mut);cursor:pointer;overflow:hidden;margin-bottom:14px;text-align:center;font-size:14px}
+.slot img{width:100%;height:100%;object-fit:cover}
+.slot input{display:none}
+.field{margin-bottom:14px}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 16px}
+button.primary{background:var(--acc);color:var(--acc-ink);border-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+:focus-visible,.slot:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+.saved{margin-top:22px;padding:0;overflow:hidden}
+.saved img{width:100%;aspect-ratio:16/10;object-fit:cover;display:block}
+.saved .b{padding:16px 18px}
+.saved h2{font-size:18px;margin:0 0 4px}.saved p{margin:0 0 6px;white-space:pre-wrap}.saved small{color:var(--mut)}
+.empty{margin-top:22px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:14px;padding:28px 12px}
+.err{color:#c0392b;font-size:13px;min-height:18px;margin:0 0 8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Parking location memo</h1>
+  <p class="sub">Note where you parked so you can find your car later. Saved on this device only.</p>
+  <form class="panel" id="f">
+    <label for="photo">Photo (optional)</label>
+    <label class="slot" id="slot" for="photo"><span id="slot-t">Tap to add a photo of the spot</span>
+      <input type="file" id="photo" accept="image/*"></label>
+    <div class="field"><label for="place">Where is it?</label><input type="text" id="place" maxlength="80" placeholder="e.g. City Mall, Basement 2"></div>
+    <div class="field"><label for="note">Location note</label><textarea id="note" maxlength="300" required placeholder="e.g. Near the blue pillar B7, next to the lift"></textarea></div>
+    <p class="err" id="err" role="alert"></p>
+    <div class="row"><button class="primary">Save parking spot</button><button type="button" id="reset">Clear form</button></div>
+  </form>
+  <div class="empty" id="empty">No parking spot saved yet.</div>
+  <article class="saved" id="saved" hidden>
+    <img id="s-img" alt="Photo of parking spot" hidden>
+    <div class="b"><h2 id="s-place"></h2><p id="s-note"></p><small id="s-time"></small>
+      <div class="row" style="margin-top:12px"><button id="edit">Edit</button><button id="del">Delete</button></div></div>
+  </article>
+</main>
+<script>
+var KEY="parking_memo", memo=null, photoData="";
+try{memo=JSON.parse(localStorage.getItem(KEY))}catch(e){memo=null}
+var $=function(id){return document.getElementById(id)};
+function persist(){
+  try{if(memo)localStorage.setItem(KEY,JSON.stringify(memo));else localStorage.removeItem(KEY);return true}catch(e){return false}
+}
+function setSlot(src){
+  var slot=$("slot"),old=slot.querySelector("img");if(old)old.remove();
+  $("slot-t").hidden=!!src;
+  if(src){var i=document.createElement("img");i.src=src;i.alt="Selected photo";slot.insertBefore(i,slot.firstChild)}
+}
+function renderSaved(){
+  $("saved").hidden=!memo;$("empty").hidden=!!memo;
+  if(!memo)return;
+  $("s-place").textContent=memo.place||"Parking spot";
+  $("s-note").textContent=memo.note;
+  $("s-time").textContent="Saved "+new Date(memo.time).toLocaleString();
+  $("s-img").hidden=!memo.photo;if(memo.photo)$("s-img").src=memo.photo;
+}
+function resize(file,cb){
+  var r=new FileReader();
+  r.onload=function(){var im=new Image();
+    im.onload=function(){var m=900,s=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement("canvas");
+      c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);c.getContext("2d").drawImage(im,0,0,c.width,c.height);
+      cb(c.toDataURL("image/jpeg",.7))};
+    im.onerror=function(){cb("")};im.src=r.result};
+  r.readAsDataURL(file);
+}
+$("photo").onchange=function(){
+  var f=this.files[0];if(!f)return;
+  resize(f,function(d){photoData=d;setSlot(d);$("err").textContent=d?"":"That file could not be read as an image."});
+};
+$("f").onsubmit=function(e){
+  e.preventDefault();
+  var note=$("note").value.trim();
+  if(!note){$("err").textContent="Add a short note about where you parked.";return}
+  memo={place:$("place").value.trim(),note:note,photo:photoData,time:Date.now()};
+  if(!persist()){memo.photo="";photoData="";setSlot("");
+    if(!persist()){$("err").textContent="Could not save in this browser.";return}
+    $("err").textContent="Photo was too large to store, so only the note was saved.";}
+  else $("err").textContent="";
+  renderSaved();
+};
+function clearForm(){$("f").reset();photoData="";setSlot("");$("err").textContent=""}
+$("reset").onclick=clearForm;
+$("edit").onclick=function(){$("place").value=memo.place;$("note").value=memo.note;photoData=memo.photo;setSlot(memo.photo);$("note").focus()};
+$("del").onclick=function(){if(confirm("Delete this saved parking spot?")){memo=null;persist();clearForm();renderSaved()}};
+renderSaved();
+</script>
+</body>
+</html>
